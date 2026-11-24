@@ -1,0 +1,15 @@
+server:
+  port: 0
+
+spring:
+  application:
+    name: api-gateway-test
+
+eureka:
+  client:
+    enabled: false
+    register-with-eureka: false
+    fetch-registry: false
+
+jwt:
+  secret: test-only-jwt-secret-do-not-use-in-production-0123456789abcdef0123456789abcdef
