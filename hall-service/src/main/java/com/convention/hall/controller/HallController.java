@@ -9,7 +9,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -20,6 +23,8 @@ import java.util.List;
 public class HallController {
 
     private final HallService hallService;
+    @Value("${INTERNAL_API_KEY:}")
+    private String internalApiKey;
 
     public HallController(HallService hallService) {
         this.hallService = hallService;
@@ -51,6 +56,24 @@ public class HallController {
     @Operation(summary = "Get hall details by ID", description = "Retrieves full details of a specific hall")
     public ResponseEntity<HallResponse> getHallById(@PathVariable Long id) {
         return ResponseEntity.ok(hallService.getHallById(id));
+    }
+
+    @GetMapping("/internal/lookup")
+    public ResponseEntity<List<HallResponse>> getHallsByIds(
+            @RequestParam List<Long> ids,
+            @RequestHeader(value = "X-Internal-Service-Key", required = false) String suppliedKey) {
+        if (!hasValidInternalKey(suppliedKey)) {
+            return ResponseEntity.status(403).build();
+        }
+        if (ids.isEmpty() || ids.size() > 500) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(hallService.getHallsByIds(ids.stream().distinct().toList()));
+    }
+
+    private boolean hasValidInternalKey(String suppliedKey) {
+        return internalApiKey != null && !internalApiKey.isBlank() && suppliedKey != null
+                && MessageDigest.isEqual(internalApiKey.getBytes(StandardCharsets.UTF_8), suppliedKey.getBytes(StandardCharsets.UTF_8));
     }
 
     @PostMapping

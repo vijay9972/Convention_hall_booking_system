@@ -71,6 +71,12 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<UserResponse> getUsersByIds(List<Long> ids) {
+        return userRepository.findAllById(ids).stream().map(this::mapToResponse).collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public UserResponse getCurrentUser(Long id) {
         return getUserById(id);
     }

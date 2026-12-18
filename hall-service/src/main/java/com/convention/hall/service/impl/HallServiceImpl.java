@@ -79,6 +79,12 @@ public class HallServiceImpl implements HallService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<HallResponse> getHallsByIds(List<Long> ids) {
+        return hallRepository.findAllById(ids).stream().map(this::mapToResponse).collect(Collectors.toList());
+    }
+
+    @Override
     @Transactional
     public HallResponse createHall(HallRequest request, String role) {
         validateAdmin(role);

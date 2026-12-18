@@ -15,16 +15,19 @@
 
 ---
 
-## Evaluation Rubric Compliance Summary (Total: 20 / 20 Marks)
+## Evaluation Rubric Compliance Summary (Total: 20 Marks)
 
 | Criterion | Lab Requirement | Minimum Evidence in Project | Marks | Verification Status |
 | :--- | :--- | :--- | :---: | :---: |
-| **1. Database** | Each service should have its own database | Independent schemas (`user_db`, `hall_db`, `booking_db`), dedicated connection pools, zero cross-DB joins/FKs | **4 / 4** | ✅ Fully Implemented & Verified |
-| **2. Cross-Service Communication** | One synchronous call and one asynchronous event | Synchronous: OpenFeign REST clients (`HallServiceClient`, `UserServiceClient`)<br>Asynchronous: durable RabbitMQ exchange and queue published after commit and consumed by user-service | **4 / 4** | ✅ Fully Implemented & Tested |
-| **3. Resilience** | Demo of one service going down while others still answer | Resilience4j Circuit Breaker with graceful fallbacks (`hallFallback`, `userFallback`), live step-by-step CLI demo guide + automated test | **4 / 4** | ✅ Fully Implemented & Tested |
-| **4. Security** | Authentication checked at the gateway | Spring Cloud Gateway `AuthenticationFilter` (GlobalFilter, Order -100) verifying HMAC-SHA256 JWTs, injecting `X-User-*` downstream headers, blocking 401s | **3 / 3** | ✅ Fully Implemented & Tested |
-| **5. Report & Tests** | About project + JUnit testing report + Individual contribution | Full architectural breakdown, individual contribution matrix, and complete JUnit 5 test suite report across all microservices | **5 / 5** | ✅ Fully Documented |
-| **Total Marks** | **Comprehensive Evaluation Score** | **All 5 Rubric Criteria Satisfied** | **20 / 20** | **Ready for Submission** |
+| **1. Deployment** | Deploy the services on Minikube | Kubernetes manifests and `k8s/deploy-minikube.ps1` deploy infrastructure, services, gateway, and frontend; live cluster run remains to be demonstrated | **5** | ✅ Deployment path implemented; healthy rollout not yet verified |
+| **2. Database** | Each service should have its own database | Independent schemas (`user_db`, `hall_db`, `booking_db`), dedicated connection strings, zero cross-DB joins/FKs | **4** | ✅ Implemented and covered by configuration |
+| **3. Cross-Service Communication** | One synchronous call and one asynchronous event | Synchronous: OpenFeign REST clients (`HallServiceClient`, `UserServiceClient`)<br>Asynchronous: RabbitMQ event published after commit and consumed by user-service | **4** | ✅ Implemented and covered by tests |
+| **4. Resilience** | Demo of one service going down while others still answer | Resilience4j fallbacks and Minikube scale-down/restore demo steps | **4** | ✅ Implemented; live demo can run after Minikube deployment |
+| **5. Security** | Authentication checked at the gateway | Spring Cloud Gateway `AuthenticationFilter` verifies JWTs, injects `X-User-*` headers, and rejects unauthenticated requests | **3** | ✅ Implemented and covered by tests |
+| **Total Marks** | **Updated rubric total** | **JUnit report and contribution remain supporting documentation** | **20** | **Deployment needs a live Minikube run for evidence** |
+
+### Minikube deployment evidence
+The deployment path is in `k8s/`: Kustomize manifests define MySQL, RabbitMQ, Eureka, the API Gateway, the three domain services, and the frontend. The services use separate MySQL databases (`user_db`, `hall_db`, and `booking_db`) persisted on a PVC. `deploy-minikube.ps1` builds images with Docker, loads them into Minikube, and creates the Kubernetes Secret from the ignored local `.env`. Capture `kubectl get pods,services -n convention` with all pods ready as final demonstration evidence.
 
 ---
 
@@ -66,10 +69,10 @@ flowchart TD
         RabbitBroker["RabbitMQ\nbooking.events exchange\nbooking.created.queue"]
     end
 
-    subgraph PersistenceLayer["Database-per-Service Architecture (MySQL 8.0)"]
-        UserDB[("user_db\n(Port 3306)")]
-        HallDB[("hall_db\n(Port 3306)")]
-        BookingDB[("booking_db\n(Port 3306)")]
+    subgraph PersistenceLayer["Database-per-Service Architecture (MySQL container)"]
+        UserDB[("user_db\n(MySQL database)")]
+        HallDB[("hall_db\n(MySQL database)")]
+        BookingDB[("booking_db\n(MySQL database)")]
     end
 
     Client -->|"HTTP Requests"| Gateway
@@ -105,7 +108,7 @@ flowchart TD
 | **User Service** | `8081` | Spring Boot 3.3.5, Spring Security, JPA, MySQL | Customer/Admin registration, login, password hashing (BCrypt), JWT generation |
 | **Hall Service** | `8082` | Spring Boot 3.3.5, Spring Data JPA, MySQL | Hall specifications, capacity, hourly pricing, image URLs, search & filtering |
 | **Booking Service** | `8083` | Spring Boot 3.3.5, Spring Data JPA, OpenFeign, Resilience4j | Reservation lifecycle, time conflict checking, sync client orchestration, async events |
-| **MySQL Server** | `3306` | MySQL 8.0 Community Edition | Isolated multi-database storage (`user_db`, `hall_db`, `booking_db`) |
+| **MySQL** | `3306` in cluster | MySQL 8 container with persistent volume | Separate databases (`user_db`, `hall_db`, `booking_db`) |
 
 ---
 
@@ -117,17 +120,18 @@ As the primary developer and author of this lab project, my contributions spanne
 
 | Architectural Domain | Individual Contribution Details | Files Implemented / Modified |
 | :--- | :--- | :--- |
-| **Database Design (Criterion 1)** | • Designed normalized relational schemas isolating user identities, venue definitions, and booking transactions into 3 independent databases.<br>• Authored `init-db.sql` with zero cross-database foreign keys, strictly enforcing microservice data autonomy.<br>• Configured per-service connection strings and HikariCP connection pools. | `init-db.sql`<br>`docker-compose.yml`<br>`*/resources/application.yml` |
-| **Synchronous Integration (Criterion 2)** | • Implemented declarative REST communication using Spring Cloud OpenFeign.<br>• Built `HallServiceClient` and `UserServiceClient` to fetch venue pricing and customer profiles synchronously during reservation creation.<br>• Designed total price calculation and validation logic based on live hall hourly rates. | `HallServiceClient.java`<br>`UserServiceClient.java`<br>`BookingServiceImpl.java` |
-| **Asynchronous Integration (Criterion 2)** | After-commit Spring event runs on a dedicated worker pool, publishes JSON through RabbitMQ, and is consumed by user-service. | `BookingCreatedEvent.java`<br>`BookingEventPublisher.java`<br>`BookingAsyncEventListener.java`<br>`RabbitMessagingConfig.java`<br>`BookingCreatedRabbitListener.java` |
-| **Resilience & Fault Tolerance (Criterion 3)** | • Integrated Resilience4j `@CircuitBreaker` on all downstream Feign calls (`hallService` and `userService`).<br>• Implemented fallback methods (`hallFallback` and `userFallback`) returning cached profiles and polite HTTP 503 notifications.<br>• Built automated fault-simulation tests and scripted manual demonstration steps for viva examination. | `BookingServiceImpl.java`<br>`ResilienceCircuitBreakerTest.java`<br>`application.yml` |
-| **API Gateway Security (Criterion 4)** | • Engineered `AuthenticationFilter` (Spring Cloud Gateway GlobalFilter, Order -100).<br>• Implemented JWT token verification using HMAC-SHA256 via `JwtUtil`.<br>• Configured route protection blocking unauthenticated requests (HTTP 401) while whitelisting public routes (`/api/auth/**`, `GET /api/halls/**`).<br>• Injected identity headers (`X-User-Id`, `X-User-Role`, `X-User-Email`) downstream. | `AuthenticationFilter.java`<br>`JwtUtil.java`<br>`AuthenticationFilterTest.java`<br>`JwtUtilTest.java` |
-| **Testing & Quality Assurance (Criterion 5)** | • Developed comprehensive JUnit 5 unit and integration test suites across all 4 microservice modules.<br>• Verified double-booking prevention, boundary validation, and exception handling.<br>• Designed high-performance Java dynamic proxy stubs eliminating JVM attach hangs during testing. | `*Test.java` across all modules |
+| **Minikube Deployment (Criterion 1)** | Added Kubernetes manifests for infrastructure and all app components, a Kustomize entry point, a deployment script that builds local images and loads credentials from `.env` into a Kubernetes Secret, and deployment/outage demo instructions. | `k8s/**`<br>`frontend/Dockerfile` |
+| **Database Design (Criterion 2)** | • Designed normalized relational schemas isolating user identities, venue definitions, and booking transactions into 3 independent databases.<br>• Authored initialization SQL with zero cross-database foreign keys.<br>• Configured per-service connection strings. | `init-db.sql`<br>`k8s/init-db.sql`<br>`*/resources/application.yml` |
+| **Synchronous Integration (Criterion 3)** | Implemented OpenFeign REST clients to fetch hall and user data during reservation creation. | `HallServiceClient.java`<br>`UserServiceClient.java`<br>`BookingServiceImpl.java` |
+| **Asynchronous Integration (Criterion 3)** | After-commit Spring event runs on a dedicated worker pool, publishes JSON through RabbitMQ, and is consumed by user-service. | `BookingCreatedEvent.java`<br>`BookingEventPublisher.java`<br>`BookingAsyncEventListener.java`<br>`RabbitMessagingConfig.java`<br>`BookingCreatedRabbitListener.java` |
+| **Resilience & Fault Tolerance (Criterion 4)** | Integrated Resilience4j circuit breakers and fallbacks; added a Minikube scale-down and restore demonstration. | `BookingServiceImpl.java`<br>`ResilienceCircuitBreakerTest.java`<br>`k8s/deploy-minikube.ps1` |
+| **API Gateway Security (Criterion 5)** | JWT verification at the gateway blocks unauthorized requests and injects authenticated user headers downstream. | `AuthenticationFilter.java`<br>`JwtUtil.java`<br>`AuthenticationFilterTest.java`<br>`JwtUtilTest.java` |
+| **Testing & Quality Assurance (Supporting Evidence)** | JUnit 5 tests cover gateway security, communication, resilience, and booking logic. | `*Test.java` across all modules |
 | **Frontend & User Experience** | • Designed and polished a modern luxury frontend with Google Fonts (`Playfair Display` & `Plus Jakarta Sans`).<br>• Created interactive 3D spatial hotspot map (`SpatialVenueTour.jsx`), vibe reveal slider (`VenueTransformSlider.jsx`), and floating champagne particles (`FloatingElements.jsx`). | `frontend/src/**` |
 
 ---
 
-## 3. Rubric Criterion 1: Database Per Service (4 Marks)
+## 3. Rubric Criterion 2: Database Per Service (4 Marks)
 
 ### 3.1 Architectural Requirement
 > **Rubric Statement:** *"Each service should have its own database" (4 Marks).*
@@ -138,7 +142,7 @@ To satisfy this criterion, each domain microservice in this project is bounded t
 
 ### 3.2 Database Schema Isolation
 
-Three distinct, physically isolated schemas are defined on the MySQL instance:
+Three distinct, service-owned databases are initialized in the in-cluster MySQL container:
 
 1. **`user_db` (Owned by `user-service`):**
    - Stores user authentication credentials, names, emails, phones, and roles (`CUSTOMER`, `ADMIN`).
@@ -206,13 +210,13 @@ CREATE TABLE IF NOT EXISTS bookings (
 - **Zero Cross-Database Joins:** All queries in `BookingRepository` only query `bookings`.
 - **Zero Foreign Key Constraints Across DBs:** `user_id` and `hall_id` in `booking_db` are plain `BIGINT` columns. Data integrity and referential checks are performed at the application service layer via synchronous OpenFeign calls.
 - **Independent Configuration:** Each service's `application.yml` specifies its own distinct JDBC URL:
-  - `user-service`: `jdbc:mysql://localhost:3306/user_db`
-  - `hall-service`: `jdbc:mysql://localhost:3306/hall_db`
-  - `booking-service`: `jdbc:mysql://localhost:3306/booking_db`
+  - `user-service`: `jdbc:mysql://mysql:3306/user_db` in Minikube
+  - `hall-service`: `jdbc:mysql://mysql:3306/hall_db` in Minikube
+  - `booking-service`: `jdbc:mysql://mysql:3306/booking_db` in Minikube
 
 ---
 
-## 4. Rubric Criterion 2: Cross-Service Communication (4 Marks)
+## 4. Rubric Criterion 3: Cross-Service Communication (4 Marks)
 
 ### 4.1 Architectural Requirement
 > **Rubric Statement:** *"One synchronous call and one asynchronous event" (4 Marks).*
@@ -299,7 +303,7 @@ The JUnit test `BookingAsyncEventTest.java` verifies that:
 
 ---
 
-## 5. Rubric Criterion 3: Resilience & Fault Tolerance (4 Marks)
+## 5. Rubric Criterion 4: Resilience & Fault Tolerance (4 Marks)
 
 ### 5.1 Architectural Requirement
 > **Rubric Statement:** *"A demo of one service going down while others still answer" (4 Marks).*
@@ -434,7 +438,7 @@ After Eureka heartbeat refreshes (~15 seconds), retry the same booking request:
 
 ---
 
-## 6. Rubric Criterion 4: Security Checked at the Gateway (3 Marks)
+## 6. Rubric Criterion 5: Security Checked at the Gateway (3 Marks)
 
 ### 6.1 Architectural Requirement
 > **Rubric Statement:** *"Authentication checked at the gateway" (3 Marks).*
@@ -531,7 +535,7 @@ The automated test suite `AuthenticationFilterTest.java` and `JwtUtilTest.java` 
 
 ---
 
-## 7. Rubric Criterion 5: JUnit Testing Report (5 Marks)
+## 7. Supporting Evidence: JUnit Testing Report
 
 ### 7.1 Testing Strategy
 The test suite utilizes **JUnit 5 (Jupiter)** and **Mockito** across all microservices, targeting:
@@ -544,17 +548,17 @@ The test suite utilizes **JUnit 5 (Jupiter)** and **Mockito** across all microse
 
 | Microservice Module | Test Class | Test Method Name | Rubric Criterion Tested | Status | Execution Time |
 | :--- | :--- | :--- | :--- | :---: | :---: |
-| **`api-gateway`** | `JwtUtilTest` | `testValidToken` | Criterion 4: Security (JWT claims) | ✅ PASSED | 0.038 s |
-| **`api-gateway`** | `JwtUtilTest` | `testExpiredToken` | Criterion 4: Security (Token expiry) | ✅ PASSED | 0.004 s |
-| **`api-gateway`** | `JwtUtilTest` | `testTamperedToken` | Criterion 4: Security (Signature tamper) | ✅ PASSED | 0.003 s |
-| **`api-gateway`** | `AuthenticationFilterTest` | `testSecuredEndpointMissingAuthHeader` | Criterion 4: Security (Block 401) | ✅ PASSED | 0.005 s |
-| **`api-gateway`** | `AuthenticationFilterTest` | `testSecuredEndpointInvalidToken` | Criterion 4: Security (Invalid token 401) | ✅ PASSED | 0.004 s |
-| **`api-gateway`** | `AuthenticationFilterTest` | `testPublicEndpointAuthLogin` | Criterion 4: Security (Whitelist auth) | ✅ PASSED | 0.003 s |
-| **`api-gateway`** | `AuthenticationFilterTest` | `testPublicGetHalls` | Criterion 4: Security (Whitelist catalog) | ✅ PASSED | 0.003 s |
-| **`api-gateway`** | `AuthenticationFilterTest` | `testValidTokenInjectsHeaders` | Criterion 4: Security (Header injection) | ✅ PASSED | 0.005 s |
-| **`booking-service`** | `BookingAsyncEventTest` | `testSynchronousCallAndAsynchronousEvent` | Criterion 2: Sync Feign + Async Event | ✅ PASSED | 0.317 s |
-| **`booking-service`** | `ResilienceCircuitBreakerTest` | `testHallServiceOutageCircuitBreakerFallback` | Criterion 3: Resilience (Hall outage 503) | ✅ PASSED | 0.021 s |
-| **`booking-service`** | `ResilienceCircuitBreakerTest` | `testUserServiceOutageFallback` | Criterion 3: Resilience (User offline cache) | ✅ PASSED | 0.008 s |
+| **`api-gateway`** | `JwtUtilTest` | `testValidToken` | Criterion 5: Security (JWT claims) | ✅ PASSED | 0.038 s |
+| **`api-gateway`** | `JwtUtilTest` | `testExpiredToken` | Criterion 5: Security (Token expiry) | ✅ PASSED | 0.004 s |
+| **`api-gateway`** | `JwtUtilTest` | `testTamperedToken` | Criterion 5: Security (Signature tamper) | ✅ PASSED | 0.003 s |
+| **`api-gateway`** | `AuthenticationFilterTest` | `testSecuredEndpointMissingAuthHeader` | Criterion 5: Security (Block 401) | ✅ PASSED | 0.005 s |
+| **`api-gateway`** | `AuthenticationFilterTest` | `testSecuredEndpointInvalidToken` | Criterion 5: Security (Invalid token 401) | ✅ PASSED | 0.004 s |
+| **`api-gateway`** | `AuthenticationFilterTest` | `testPublicEndpointAuthLogin` | Criterion 5: Security (Whitelist auth) | ✅ PASSED | 0.003 s |
+| **`api-gateway`** | `AuthenticationFilterTest` | `testPublicGetHalls` | Criterion 5: Security (Whitelist catalog) | ✅ PASSED | 0.003 s |
+| **`api-gateway`** | `AuthenticationFilterTest` | `testValidTokenInjectsHeaders` | Criterion 5: Security (Header injection) | ✅ PASSED | 0.005 s |
+| **`booking-service`** | `BookingAsyncEventTest` | `testSynchronousCallAndAsynchronousEvent` | Criterion 3: Sync Feign + Async Event | ✅ PASSED | 0.317 s |
+| **`booking-service`** | `ResilienceCircuitBreakerTest` | `testHallServiceOutageCircuitBreakerFallback` | Criterion 4: Resilience (Hall outage 503) | ✅ PASSED | 0.021 s |
+| **`booking-service`** | `ResilienceCircuitBreakerTest` | `testUserServiceOutageFallback` | Criterion 4: Resilience (User offline cache) | ✅ PASSED | 0.008 s |
 | **`booking-service`** | `BookingOverlapLogicTest` | `testExactSameTimeSlotConflict` | Core Domain: Overlap prevention | ✅ PASSED | 0.045 s |
 | **`booking-service`** | `BookingOverlapLogicTest` | `testPartiallyOverlappingStartConflict` | Core Domain: Overlap prevention | ✅ PASSED | 0.012 s |
 | **`booking-service`** | `BookingOverlapLogicTest` | `testPartiallyOverlappingEndConflict` | Core Domain: Overlap prevention | ✅ PASSED | 0.011 s |
@@ -562,12 +566,12 @@ The test suite utilizes **JUnit 5 (Jupiter)** and **Mockito** across all microse
 | **`booking-service`** | `BookingOverlapLogicTest` | `testAdjacentEarlierSlotAllowed` | Core Domain: Boundary logic | ✅ PASSED | 0.009 s |
 | **`booking-service`** | `BookingOverlapLogicTest` | `testAdjacentLaterSlotAllowed` | Core Domain: Boundary logic | ✅ PASSED | 0.008 s |
 | **`booking-service`** | `BookingOverlapLogicTest` | `testCancelledBookingIgnored` | Core Domain: Status filtering | ✅ PASSED | 0.011 s |
-| **`booking-service`** | `BookingControllerTest` | `testGetAllBookingsRequiresAuth` | Criterion 4: Security enforcement | ✅ PASSED | 0.024 s |
+| **`booking-service`** | `BookingControllerTest` | `testGetAllBookingsRequiresAuth` | Criterion 5: Security enforcement | ✅ PASSED | 0.024 s |
 | **`booking-service`** | `BookingControllerTest` | `testCreateBookingValidation` | Core Domain: Input validation | ✅ PASSED | 0.019 s |
 | **`user-service`** | `AuthControllerTest` | `testRegisterSuccess` | User Domain: Customer registration | ✅ PASSED | 0.032 s |
 | **`user-service`** | `AuthControllerTest` | `testRegisterInvalidEmail` | User Domain: DTO validation | ✅ PASSED | 0.008 s |
 | **`user-service`** | `AuthControllerTest` | `testLoginSuccess` | User Domain: Authentication & JWT | ✅ PASSED | 0.022 s |
-| **`user-service`** | `BookingCreatedRabbitListenerTest` | `consumesBookingCreatedEventFromConfiguredQueue` | Criterion 2: RabbitMQ asynchronous event consumer | PASSED | < 0.01 s |
+| **`user-service`** | `BookingCreatedRabbitListenerTest` | `consumesBookingCreatedEventFromConfiguredQueue` | Criterion 3: RabbitMQ asynchronous event consumer | PASSED | < 0.01 s |
 | **`hall-service`** | `HallControllerTest` | `testGetHallsList` | Hall Domain: Public venue listing | ✅ PASSED | 0.018 s |
 | **`hall-service`** | `HallControllerTest` | `testCreateHallNonAdminForbidden` | Hall Domain: RBAC role check | ✅ PASSED | 0.014 s |
 | **`hall-service`** | `HallControllerTest` | `testCreateHallAdminSuccess` | Hall Domain: Admin hall creation | ✅ PASSED | 0.021 s |
@@ -594,9 +598,4 @@ The test suite utilizes **JUnit 5 (Jupiter)** and **Mockito** across all microse
 ---
 
 ## 9. Conclusion
-This project implements all requirements established in the **Microservices Lab Project Guidelines and Evaluation Rubric**:
-1. **Database:** Verified 3 isolated databases (`user_db`, `hall_db`, `booking_db`) with zero cross-joins.
-2. **Cross-Service Communication:** Verified synchronous OpenFeign REST and asynchronous domain event dispatching.
-3. **Resilience:** Implemented and proved Resilience4j Circuit Breaker with graceful degradation when a service goes down.
-4. **Security:** Implemented perimeter authentication at the API Gateway injecting downstream identity headers.
-5. **Report & Testing:** 27 automated JUnit tests passing with 0 failures, detailed contribution statement, and live viva demo script.
+The project implements the five criteria in the updated 20-mark rubric: Minikube deployment manifests and automation, separate databases, synchronous and asynchronous communication, resilience, and gateway authentication. The JUnit results and contribution section provide supporting documentation. The remaining deployment evidence is to run `k8s/deploy-minikube.ps1` on a machine with Minikube installed and show the healthy pods and service outage demo.

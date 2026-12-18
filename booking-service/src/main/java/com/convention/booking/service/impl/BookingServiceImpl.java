@@ -22,6 +22,7 @@ import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -31,6 +32,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 import java.util.stream.Collectors;
 
 @Service
@@ -42,6 +48,8 @@ public class BookingServiceImpl implements BookingService {
     private final HallServiceClient hallServiceClient;
     private final UserServiceClient userServiceClient;
     private final BookingEventPublisher bookingEventPublisher;
+    @Value("${INTERNAL_API_KEY:}")
+    private String internalApiKey;
 
     public BookingServiceImpl(BookingRepository bookingRepository,
                               HallServiceClient hallServiceClient,
@@ -199,9 +207,7 @@ public class BookingServiceImpl implements BookingService {
     @Transactional(readOnly = true)
     public List<BookingResponse> getMyBookings(Long userId) {
         List<Booking> bookings = bookingRepository.findByUserIdOrderByEventDateDescStartTimeDesc(userId);
-        return bookings.stream()
-                .map(this::enrichBooking)
-                .collect(Collectors.toList());
+        return enrichBookings(bookings);
     }
 
     @Override
@@ -244,9 +250,7 @@ public class BookingServiceImpl implements BookingService {
     @Transactional(readOnly = true)
     public List<BookingResponse> getAllBookings(String role) {
         validateAdmin(role);
-        return bookingRepository.findAllByOrderByCreatedAtDesc().stream()
-                .map(this::enrichBooking)
-                .collect(Collectors.toList());
+        return enrichBookings(bookingRepository.findAllByOrderByCreatedAtDesc());
     }
 
     @Override
@@ -324,6 +328,34 @@ public class BookingServiceImpl implements BookingService {
                 b.getStatus(),
                 b.getCreatedAt()
         );
+    }
+
+    private List<BookingResponse> enrichBookings(List<Booking> bookings) {
+        if (bookings.isEmpty()) return List.of();
+
+        Set<Long> userIds = bookings.stream().map(Booking::getUserId).collect(Collectors.toSet());
+        Set<Long> hallIds = bookings.stream().map(Booking::getHallId).collect(Collectors.toSet());
+        CompletableFuture<Map<Long, UserDto>> userLookupFuture = CompletableFuture.supplyAsync(() ->
+                userServiceClient.getUsersByIds(List.copyOf(userIds), internalApiKey).stream()
+                        .collect(Collectors.toMap(UserDto::getId, Function.identity())))
+                .exceptionally(ex -> {
+                    log.warn("Could not batch-load booking users; using ID labels: {}", ex.getMessage());
+                    return Map.of();
+                });
+        CompletableFuture<Map<Long, HallDto>> hallLookupFuture = CompletableFuture.supplyAsync(() ->
+                hallServiceClient.getHallsByIds(List.copyOf(hallIds), internalApiKey).stream()
+                        .collect(Collectors.toMap(HallDto::getId, Function.identity())))
+                .exceptionally(ex -> {
+                    log.warn("Could not batch-load booking halls; using ID labels: {}", ex.getMessage());
+                    return Map.of();
+                });
+        Map<Long, UserDto> users = userLookupFuture.join();
+        Map<Long, HallDto> halls = hallLookupFuture.join();
+
+        Map<Long, UserDto> userLookup = users;
+        Map<Long, HallDto> hallLookup = halls;
+        return bookings.stream().map(b -> mapToResponse(b, userLookup.get(b.getUserId()), hallLookup.get(b.getHallId())))
+                .collect(Collectors.toList());
     }
 
     private BookingResponse mapToResponse(Booking b, UserDto user, HallDto hall) {

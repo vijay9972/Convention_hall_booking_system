@@ -54,16 +54,32 @@ class BookingAsyncEventTest {
         testExecutor = Executors.newFixedThreadPool(2);
 
         // 1. Synchronous Feign Client Stub for User Service
-        UserServiceClient userClient = id -> {
-            syncUserCalled.set(true);
-            return new UserDto(id, "Diana Prince", "diana@themyscira.com", "+1-555-0199", "CUSTOMER");
+        UserServiceClient userClient = new UserServiceClient() {
+            @Override
+            public UserDto getUserById(Long id) {
+                syncUserCalled.set(true);
+                return new UserDto(id, "Diana Prince", "diana@themyscira.com", "+1-555-0199", "CUSTOMER");
+            }
+
+            @Override
+            public java.util.List<UserDto> getUsersByIds(java.util.List<Long> ids, String internalKey) {
+                return ids.stream().map(this::getUserById).toList();
+            }
         };
 
         // 2. Synchronous Feign Client Stub for Hall Service
-        HallServiceClient hallClient = id -> {
-            syncHallCalled.set(true);
-            return new HallDto(id, "Olympian Grand Pavilion", "Themyscira Harbor", 800,
-                    new BigDecimal("250.00"), "ACTIVE");
+        HallServiceClient hallClient = new HallServiceClient() {
+            @Override
+            public HallDto getHallById(Long id) {
+                syncHallCalled.set(true);
+                return new HallDto(id, "Olympian Grand Pavilion", "Themyscira Harbor", 800,
+                        new BigDecimal("250.00"), "ACTIVE");
+            }
+
+            @Override
+            public java.util.List<HallDto> getHallsByIds(java.util.List<Long> ids, String internalKey) {
+                return ids.stream().map(this::getHallById).toList();
+            }
         };
 
         // 3. Dynamic JDK Proxy for BookingRepository (Fast, lightweight, agentless)

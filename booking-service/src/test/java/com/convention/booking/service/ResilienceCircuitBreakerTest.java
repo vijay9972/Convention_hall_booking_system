@@ -26,9 +26,27 @@ class ResilienceCircuitBreakerTest {
     @Test
     @DisplayName("Should invoke circuit breaker fallback when Hall Service is down")
     void testHallServiceOutageCircuitBreakerFallback() {
-        UserServiceClient healthyUserClient = id -> new UserDto(id, "Clark Kent", "clark@dailyplanet.com", null, "CUSTOMER");
-        HallServiceClient failingHallClient = id -> {
-            throw new RuntimeException("Connection refused: hall-service is down or unreachable (HTTP 503 / ConnectException)");
+        UserServiceClient healthyUserClient = new UserServiceClient() {
+            @Override
+            public UserDto getUserById(Long id) {
+                return new UserDto(id, "Clark Kent", "clark@dailyplanet.com", null, "CUSTOMER");
+            }
+
+            @Override
+            public java.util.List<UserDto> getUsersByIds(java.util.List<Long> ids, String internalKey) {
+                return ids.stream().map(this::getUserById).toList();
+            }
+        };
+        HallServiceClient failingHallClient = new HallServiceClient() {
+            @Override
+            public com.convention.booking.client.dto.HallDto getHallById(Long id) {
+                throw new RuntimeException("Connection refused: hall-service is down or unreachable (HTTP 503 / ConnectException)");
+            }
+
+            @Override
+            public java.util.List<com.convention.booking.client.dto.HallDto> getHallsByIds(java.util.List<Long> ids, String internalKey) {
+                throw new RuntimeException("Connection refused: hall-service is down or unreachable (HTTP 503 / ConnectException)");
+            }
         };
 
         BookingServiceImpl service = new BookingServiceImpl(null, failingHallClient, healthyUserClient, null);

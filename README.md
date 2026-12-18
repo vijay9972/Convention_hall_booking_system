@@ -26,7 +26,7 @@ flowchart TD
         BookingService["Booking Service (Port 8083)\nOverlap Detection, Reservation Engine"]
     end
 
-    subgraph Databases ["Database-Per-Service Tier (MySQL 8)"]
+    subgraph Databases ["Database-Per-Service Tier (MySQL container)"]
         UserDB[("user_db\n(Tables: users)")]
         HallDB[("hall_db\n(Tables: halls)")]
         BookingDB[("booking_db\n(Tables: bookings)")]
@@ -71,7 +71,7 @@ flowchart TD
 | **hall-service** | `8082` | Spring Boot 3, Spring Data JPA | `hall_db` (MySQL) | Convention hall catalog, search filters, admin CRUD |
 | **booking-service**| `8083` | Spring Boot 3, OpenFeign, Resilience4j | `booking_db` (MySQL) | Conflict-free reservation engine, date availability, status approval |
 | **frontend** | `3000` (Docker) / `5173` (Vite) | React 18, Tailwind CSS, Axios | Browser LocalStorage | Modern, responsive web application for customers and admins |
-| **MySQL Server** | `3306` | MySQL 8.0 Community | `user_db`, `hall_db`, `booking_db` | Dedicated relational databases per microservice |
+| **mysql** | `3306` (cluster internal) | MySQL 8 container | `user_db`, `hall_db`, `booking_db` | Separate relational databases per microservice, persisted on a PVC |
 
 ---
 
@@ -122,6 +122,56 @@ If the password variables are blank, no bootstrap users are created; register a 
 - **Summit Skyline Rooftop Hall**: Financial District Tower (Capacity: 250, $290.00/hr)
 
 ---
+
+## Deploy to Minikube (Lab Deployment Rubric)
+
+This project includes Kubernetes manifests and a Windows PowerShell deployment script in `k8s/`. The script builds the six application images with Docker, loads them into Minikube, creates Kubernetes Secrets from local values in `.env`, and deploys MySQL, RabbitMQ, Eureka, all three services, the API Gateway, and the frontend. Each service connects to its own `user_db`, `hall_db`, or `booking_db` database on the in-cluster MySQL container. MySQL data persists on a Kubernetes PVC. Minikube profile and cache files are stored under `D:\MINE_CORE\MinikubeData` on this workstation.
+
+### Prerequisites
+- Docker Desktop running.
+- Minikube and `kubectl` installed and available on `PATH`.
+- At least 4 GB of memory available to the Minikube cluster and 20 GB of free space on Docker Desktop's storage drive.
+- A private `.env` copied from `.env.example`, with `MYSQL_ROOT_PASSWORD`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`, and `JWT_SECRET` filled in. `INTERNAL_API_KEY` is optional; if blank, the deployment script uses `JWT_SECRET`. Set the demo passwords if you want seeded demo accounts.
+
+Minikube runs MySQL inside the cluster; each service uses its own database (`user_db`, `hall_db`, or `booking_db`). Database, RabbitMQ, JWT, and internal service credentials are created as Kubernetes Secrets and are not stored in the manifests. The MySQL PVC preserves data when the cluster stops.
+
+To keep Docker images and containers on D:, open Docker Desktop **Settings → Resources → Advanced**, change **Disk image location** to `D:\MINE_CORE\DockerData`, and apply the change. Docker Desktop moves the existing disk image; do not move its VHDX manually. After the VHDX appears in that folder, deploy with `.\k8s\deploy-minikube.ps1 -DockerDataPath D:\MINE_CORE\DockerData`. The script verifies the Docker image is really on D: before proceeding. Docker Desktop documents this settings-based move in its [WSL backend guide](https://docs.docker.com/desktop/features/wsl).
+
+### Deploy
+From the project root in PowerShell:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Fill the required values in .env, then run:
+.\k8s\deploy-minikube.ps1 -DockerDataPath D:\MINE_CORE\DockerData
+kubectl get pods,services,pvc -n convention
+minikube service frontend -n convention --url
+```
+
+Open the URL printed by `minikube service`. The frontend uses its Nginx proxy to send `/api` requests to the in-cluster API Gateway.
+
+### Show the rubric evidence
+
+- **Deployment and databases:** `kubectl get pods,services,pvc -n convention` shows the running components. Connect to MySQL with `kubectl exec -it deployment/mysql -n convention -- mysql -uroot -p`, then run `SHOW DATABASES;` to show the three service databases.
+- **Gateway security:** In another terminal, run `kubectl port-forward service/api-gateway 8080:8080 -n convention`, then `curl.exe -i http://localhost:8080/api/bookings`. Without a bearer token, the gateway should return `401 Unauthorized`.
+- **Synchronous and asynchronous communication:** Create a booking in the frontend. Booking creation calls hall-service and user-service synchronously; after commit, booking-service publishes a RabbitMQ event consumed by user-service. Show the flow with `kubectl logs deployment/booking-service -n convention` and `kubectl logs deployment/user-service -n convention`.
+
+### Demonstrate the service outage rubric
+In a second PowerShell window, scale down the hall service:
+
+```powershell
+kubectl scale deployment hall-service --replicas=0 -n convention
+kubectl get pods -n convention
+```
+
+Refresh the frontend or use the gateway to log in; `user-service` and the other pods remain available while `hall-service` is down. A booking request that needs hall data demonstrates the circuit-breaker fallback. Restore the hall service afterward:
+
+```powershell
+kubectl scale deployment hall-service --replicas=1 -n convention
+kubectl rollout status deployment/hall-service -n convention
+```
+
+To stop Minikube while preserving its data, run `minikube stop`. Deleting the `convention` namespace also deletes the demo database PVC and its data.
 
 ## Quickstart: Run with Docker Compose
 
